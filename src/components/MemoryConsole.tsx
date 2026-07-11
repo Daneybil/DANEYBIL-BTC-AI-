@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Database, Crown, Key, Save, Trash2, Cpu, Music, Play, Plus, BookOpen, Clock, RefreshCw } from 'lucide-react';
 
+const API_BASE_URL = (import.meta.env.VITE_API_URL || 'https://daneybil-btc-ai-production.up.railway.app').replace(/\/$/, '');
+
 interface MemoryConsoleProps {
   onSendMessage: (text: string, voiceInput?: boolean) => void;
 }
@@ -24,7 +26,7 @@ export default function MemoryConsole({ onSendMessage }: MemoryConsoleProps) {
   const fetchMemory = async () => {
     setIsLoading(true);
     try {
-      const res = await fetch('/api/memory');
+      const res = await fetch(`${API_BASE_URL}/api/memory`);
       if (res.ok) {
         const data = await res.json();
         setMemoryState(data);
@@ -43,7 +45,7 @@ export default function MemoryConsole({ onSendMessage }: MemoryConsoleProps) {
   const handleSaveMemory = async (updatedData = memoryState) => {
     setIsSaving(true);
     try {
-      const res = await fetch('/api/memory', {
+      const res = await fetch(`${API_BASE_URL}/api/memory`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updatedData)

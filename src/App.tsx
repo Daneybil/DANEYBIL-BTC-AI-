@@ -7,6 +7,8 @@ import MemoryConsole from './components/MemoryConsole';
 import { ChatSession, Message, SystemConfig, VoiceCallState, ProjectModel } from './types';
 import confetti from 'canvas-confetti';
 
+const API_BASE_URL = (import.meta.env.VITE_API_URL || 'https://daneybil-btc-ai-production.up.railway.app').replace(/\/$/, '');
+
 export default function App() {
   const [currentTab, setCurrentTab] = useState<'chat' | 'project' | 'voice' | 'memory'>('chat');
   
@@ -56,7 +58,7 @@ export default function App() {
   // ==========================================
   const fetchSessions = async () => {
     try {
-      const res = await fetch('/api/sessions');
+      const res = await fetch(`${API_BASE_URL}/api/sessions`);
       if (res.ok) {
         const data = await res.json();
         setSessions(data);
@@ -76,7 +78,7 @@ export default function App() {
   // Save session helper
   const handleSaveSessionToBackend = async (session: ChatSession) => {
     try {
-      await fetch('/api/sessions', {
+      await fetch(`${API_BASE_URL}/api/sessions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(session)
@@ -89,7 +91,7 @@ export default function App() {
   // Delete session helper
   const handleDeleteSession = async (id: string) => {
     try {
-      const res = await fetch(`/api/sessions/${id}`, {
+      const res = await fetch(`${API_BASE_URL}/api/sessions/${id}`, {
         method: 'DELETE'
       });
       if (res.ok) {
@@ -257,7 +259,7 @@ export default function App() {
     setVoiceState(prev => ({ ...prev, status: 'thinking' }));
 
     try {
-      const chatEndpointResponse = await fetch('/api/chat', {
+      const chatEndpointResponse = await fetch(`${API_BASE_URL}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

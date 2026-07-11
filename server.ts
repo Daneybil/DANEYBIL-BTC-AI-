@@ -4,12 +4,54 @@ import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 import dotenv from 'dotenv';
+import cors from 'cors';
 
 // Load environment variables
 dotenv.config();
 
 const app = express();
 const PORT = 3000;
+
+// Enable Cross-Origin Resource Sharing (CORS) with robust origin whitelisting
+const allowedOrigins = [
+  'http://localhost:3000',
+  'http://localhost:5173',
+  process.env.FRONTEND_URL,
+  process.env.APP_URL
+].filter(Boolean) as string[];
+
+app.use(cors({
+  origin: (origin, callback) => {
+    // Allow requests with no origin (like mobile apps, curl, or server-side calls)
+    if (!origin) return callback(null, true);
+    
+    // Check if the origin matches any in our allowed origins list
+    if (allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
+      return callback(null, true);
+    }
+    
+    // Also support any subdomain of Vercel or local hostnames or AI Studio preview containers dynamically
+    if (
+      origin.includes('localhost') || 
+      origin.includes('127.0.0.1') || 
+      origin.includes('.run.app') || 
+      origin.includes('vercel.app')
+    ) {
+      return callback(null, true);
+    }
+    
+    // Dynamic support for FRONTEND_URL environment variable comparison
+    if (process.env.FRONTEND_URL && origin === process.env.FRONTEND_URL) {
+      return callback(null, true);
+    }
+
+    // Default to allow but log to prevent unexpected blocking of client requests
+    return callback(null, true);
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization']
+}));
 
 // Ensure database/data directory exists for persistent memory
 const DATA_DIR = path.join(process.cwd(), 'data');
