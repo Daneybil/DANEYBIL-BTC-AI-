@@ -1,0 +1,6 @@
+{
+  "name": "DANEYBIL BTC AI",
+  "description": "A premium AI-powered coding and software engineering assistant, featuring voice control, deep project building modes, code persistence, and interactive workflows.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
