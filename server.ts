@@ -84,6 +84,10 @@ function logMessage(level: 'INFO' | 'WARN' | 'ERROR', message: string, details?:
   console.log(`[${timestamp}] [${level}] ${message}${detailsStr}`);
 }
 
+// Log whether the NVIDIA API key is loaded from environment variables
+const hasNvidiaKey = !!process.env.NVIDIA_API_KEY && process.env.NVIDIA_API_KEY.trim().length > 0;
+logMessage('INFO', `API key loaded (NVIDIA_API_KEY): ${hasNvidiaKey}`);
+
 // Initialize Google GenAI client (acting as primary engine or fallback)
 let aiClient: GoogleGenAI | null = null;
 if (process.env.GEMINI_API_KEY) {
@@ -206,6 +210,9 @@ app.post('/api/chat', async (req, res) => {
   const nvidiaKey = customApiKey || process.env.NVIDIA_API_KEY;
   const isNvidiaConfigured = !!nvidiaKey && nvidiaKey.trim().length > 0;
 
+  // Log NVIDIA API Key status for this specific request
+  logMessage('INFO', `Backend API /api/chat received request. NVIDIA_API_KEY loaded: ${isNvidiaConfigured}`);
+
   // Read long term memory text to inject into the system prompt
   let memoryText = '';
   try {
@@ -271,6 +278,8 @@ PROJECT BUILDING MODE (Active status: ${isProjectMode ? 'ENABLED' : 'DISABLED'})
 - Ensure all files in this project block are fully coded. Do not write placeholders like "// todo" or "rest of code here" inside the JSON files. Write complete, working production code.
 `;
 
+  let lastError: string | null = null;
+
   // Try NVIDIA AI API if configured
   if (isNvidiaConfigured) {
     try {
@@ -322,6 +331,7 @@ PROJECT BUILDING MODE (Active status: ${isProjectMode ? 'ENABLED' : 'DISABLED'})
       }
 
     } catch (nvidiaError: any) {
+      lastError = `NVIDIA API Error: ${nvidiaError.message}`;
       logMessage('WARN', 'NVIDIA AI completion failed. Falling back to Gemini API...', nvidiaError.message);
       // Fall through to Gemini fallback
     }
@@ -363,13 +373,23 @@ PROJECT BUILDING MODE (Active status: ${isProjectMode ? 'ENABLED' : 'DISABLED'})
       logMessage('ERROR', 'Gemini completion fallback failed as well.', geminiError.message);
       return res.status(500).json({
         error: 'All AI Engines failed to respond. Please check your credentials.',
-        details: geminiError.message
+        details: geminiError.message,
+        nvidiaError: lastError
       });
     }
   } else {
-    return res.status(500).json({
-      error: 'No AI Engines are currently available. Please verify GEMINI_API_KEY or upload an NVIDIA_API_KEY.'
-    });
+    if (lastError) {
+      logMessage('ERROR', `NVIDIA API failed and no Gemini fallback is configured. | Error: ${lastError}`);
+      return res.status(500).json({
+        error: 'NVIDIA AI Engine failed to respond.',
+        details: lastError
+      });
+    } else {
+      logMessage('ERROR', 'No AI Engines are configured (both GEMINI_API_KEY and NVIDIA_API_KEY are missing).');
+      return res.status(500).json({
+        error: 'No AI Engines are currently available. Please verify GEMINI_API_KEY or configure NVIDIA_API_KEY in environment variables.'
+      });
+    }
   }
 });
 
