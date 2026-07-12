@@ -7,7 +7,7 @@ import MemoryConsole from './components/MemoryConsole';
 import { ChatSession, Message, SystemConfig, VoiceCallState, ProjectModel } from './types';
 import confetti from 'canvas-confetti';
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'https://daneybil-btc-ai-production.up.railway.app').replace(/\/$/, '');
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
 export default function App() {
   const [currentTab, setCurrentTab] = useState<'chat' | 'project' | 'voice' | 'memory'>('chat');

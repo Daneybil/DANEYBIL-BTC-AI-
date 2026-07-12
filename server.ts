@@ -199,6 +199,77 @@ app.post('/api/memory', (req, res) => {
 // AI COMPLETIONS ROUTE (NVIDIA + GEMINI COUPLING)
 // ==========================================
 
+// ==========================================
+// TEST ROUTE FOR NVIDIA CONNECTION
+// ==========================================
+app.get('/api/test-nvidia', async (req, res) => {
+  const apiKey = process.env.NVIDIA_API_KEY;
+  const exists = !!apiKey && apiKey.trim().length > 0;
+
+  logMessage('INFO', `Test-NVIDIA route called. API key detected: ${exists}`);
+
+  if (!exists) {
+    logMessage('ERROR', 'Test-NVIDIA failed: NVIDIA_API_KEY is not defined in the environment or is empty.');
+    return res.status(400).json({
+      success: false,
+      apiKeyDetected: false,
+      error: 'NVIDIA_API_KEY is not defined in the environment or is empty.'
+    });
+  }
+
+  try {
+    const testPayload = {
+      model: "mistralai/mistral-small-4-119b-2603",
+      messages: [
+        { role: "user", content: "Hello! Confirming backend connection is fully functional." }
+      ],
+      temperature: 0.2,
+      max_tokens: 100
+    };
+
+    logMessage('INFO', `Sending test message to NVIDIA Chat Completion API. Endpoint: https://integrate.api.nvidia.com/v1/chat/completions`);
+
+    const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey.trim()}`
+      },
+      body: JSON.stringify(testPayload)
+    });
+
+    logMessage('INFO', `NVIDIA response status: ${response.status}`);
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      logMessage('ERROR', `NVIDIA error message: ${errorText}`);
+      return res.status(response.status).json({
+        success: false,
+        apiKeyDetected: true,
+        status: response.status,
+        error: `NVIDIA API error: ${errorText}`
+      });
+    }
+
+    const data = await response.json();
+    logMessage('INFO', 'NVIDIA test response completed successfully.');
+    return res.json({
+      success: true,
+      apiKeyDetected: true,
+      status: response.status,
+      response: data
+    });
+
+  } catch (error: any) {
+    logMessage('ERROR', `NVIDIA test connection fetch failed. Error: ${error.message}`);
+    return res.status(500).json({
+      success: false,
+      apiKeyDetected: true,
+      error: error.message
+    });
+  }
+});
+
 app.post('/api/chat', async (req, res) => {
   const { messages, isProjectMode, customApiKey } = req.body;
 
@@ -207,11 +278,18 @@ app.post('/api/chat', async (req, res) => {
   }
 
   // Determine active API key
-  const nvidiaKey = customApiKey || process.env.NVIDIA_API_KEY;
+  const nvidiaKey = process.env.NVIDIA_API_KEY || customApiKey;
   const isNvidiaConfigured = !!nvidiaKey && nvidiaKey.trim().length > 0;
 
-  // Log NVIDIA API Key status for this specific request
-  logMessage('INFO', `Backend API /api/chat received request. NVIDIA_API_KEY loaded: ${isNvidiaConfigured}`);
+  // Log NVIDIA API Key status securely
+  logMessage('INFO', `Backend API /api/chat received request. Key diagnostics - API key detected: ${isNvidiaConfigured}`);
+
+  if (!isNvidiaConfigured) {
+    logMessage('ERROR', 'No NVIDIA API Key is configured in environment or provided in request.');
+    return res.status(500).json({
+      error: 'NVIDIA API key not loaded. Please configure process.env.NVIDIA_API_KEY.'
+    });
+  }
 
   // Read long term memory text to inject into the system prompt
   let memoryText = '';
@@ -278,118 +356,81 @@ PROJECT BUILDING MODE (Active status: ${isProjectMode ? 'ENABLED' : 'DISABLED'})
 - Ensure all files in this project block are fully coded. Do not write placeholders like "// todo" or "rest of code here" inside the JSON files. Write complete, working production code.
 `;
 
-  let lastError: string | null = null;
+  try {
+    logMessage('INFO', 'Initiating direct chat completion with NVIDIA API...');
 
-  // Try NVIDIA AI API if configured
-  if (isNvidiaConfigured) {
-    try {
-      logMessage('INFO', 'Attempting chat completion with NVIDIA AI API...');
-
-      // Transform messages to standard format for NVIDIA
-      const nvidiaMessages = [
-        { role: 'system', content: systemInstruction },
-        ...messages.map((m: any) => ({
-          role: m.role,
-          content: m.content
-        }))
-      ];
-
-      // NVIDIA API endpoint (using meta/llama-3.1-405b-instruct or similar, or nvidia/llama-3.1-nemotron-70b-instruct)
-      const nvidiaModel = "meta/llama-3.1-405b-instruct";
-      
-      const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${nvidiaKey.trim()}`
-        },
-        body: JSON.stringify({
-          model: nvidiaModel,
-          messages: nvidiaMessages,
-          temperature: 0.2,
-          top_p: 0.7,
-          max_tokens: 4096
-        })
-      });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`NVIDIA API response error (${response.status}): ${errorText}`);
-      }
-
-      const responseData = await response.json();
-      const assistantMessage = responseData.choices?.[0]?.message?.content;
-
-      if (assistantMessage) {
-        logMessage('INFO', 'NVIDIA AI completion succeeded.');
-        return res.json({
-          content: assistantMessage,
-          modelUsed: `NVIDIA (${nvidiaModel})`
-        });
-      } else {
-        throw new Error('NVIDIA API returned empty choices array');
-      }
-
-    } catch (nvidiaError: any) {
-      lastError = `NVIDIA API Error: ${nvidiaError.message}`;
-      logMessage('WARN', 'NVIDIA AI completion failed. Falling back to Gemini API...', nvidiaError.message);
-      // Fall through to Gemini fallback
-    }
-  }
-
-  // Fallback / Default: Gemini API using @google/genai SDK
-  if (aiClient) {
-    try {
-      logMessage('INFO', 'Initiating chat completion with Gemini fallback (gemini-3.5-flash)...');
-
-      // Map chat messages into parts for Gemini generateContent
-      // System instructions are passed separately in config
-      const contents = messages.map((msg: any) => ({
-        role: msg.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: msg.content }]
-      }));
-
-      const response = await aiClient.models.generateContent({
-        model: 'gemini-3.5-flash',
-        contents: contents,
-        config: {
-          systemInstruction: systemInstruction,
-          temperature: 0.2,
+    // Sanitize and transform messages to standard format with role and content keys as requested
+    const formattedMessages = messages
+      .filter((m: any) => m && m.content && String(m.content).trim().length > 0)
+      .map((m: any) => {
+        let role = m.role;
+        if (role === 'model' || role === 'assistant') {
+          role = 'assistant';
+        } else if (role !== 'user' && role !== 'system') {
+          role = 'user';
         }
+        return {
+          role: role,
+          content: String(m.content).trim()
+        };
       });
 
-      const textResult = response.text;
-      if (textResult) {
-        logMessage('INFO', 'Gemini AI completion succeeded.');
-        return res.json({
-          content: textResult,
-          modelUsed: 'Gemini 3.5 Flash'
-        });
-      } else {
-        throw new Error('Gemini API returned an empty text response.');
-      }
+    const nvidiaMessages = [
+      { role: 'system', content: systemInstruction },
+      ...formattedMessages
+    ];
 
-    } catch (geminiError: any) {
-      logMessage('ERROR', 'Gemini completion fallback failed as well.', geminiError.message);
-      return res.status(500).json({
-        error: 'All AI Engines failed to respond. Please check your credentials.',
-        details: geminiError.message,
-        nvidiaError: lastError
+    const modelName = "mistralai/mistral-small-4-119b-2603";
+    logMessage('INFO', `Sending request to NVIDIA Chat Completion API. Model: ${modelName}`);
+
+    const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${nvidiaKey.trim()}`
+      },
+      body: JSON.stringify({
+        model: modelName,
+        messages: nvidiaMessages,
+        temperature: 0.2,
+        top_p: 0.7,
+        max_tokens: 4096
+      })
+    });
+
+    logMessage('INFO', `NVIDIA response status: ${response.status}`);
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      logMessage('ERROR', `NVIDIA error message: ${errorText}`);
+      return res.status(response.status).json({
+        error: 'NVIDIA AI Engine failed to respond.',
+        details: `NVIDIA API responded with status ${response.status}: ${errorText}`
       });
     }
-  } else {
-    if (lastError) {
-      logMessage('ERROR', `NVIDIA API failed and no Gemini fallback is configured. | Error: ${lastError}`);
-      return res.status(500).json({
-        error: 'NVIDIA AI Engine failed to respond.',
-        details: lastError
+
+    const responseData = await response.json();
+    const assistantMessage = responseData.choices?.[0]?.message?.content;
+
+    if (assistantMessage) {
+      logMessage('INFO', 'NVIDIA AI completion succeeded.');
+      return res.json({
+        content: assistantMessage,
+        modelUsed: `NVIDIA (${modelName})`
       });
     } else {
-      logMessage('ERROR', 'No AI Engines are configured (both GEMINI_API_KEY and NVIDIA_API_KEY are missing).');
+      logMessage('ERROR', 'NVIDIA API returned empty choices array');
       return res.status(500).json({
-        error: 'No AI Engines are currently available. Please verify GEMINI_API_KEY or configure NVIDIA_API_KEY in environment variables.'
+        error: 'NVIDIA AI Engine returned an invalid or empty response payload.'
       });
     }
+
+  } catch (nvidiaError: any) {
+    logMessage('ERROR', `NVIDIA direct API call failed. Error: ${nvidiaError.message}`);
+    return res.status(500).json({
+      error: 'NVIDIA AI Engine failed to respond.',
+      details: nvidiaError.message
+    });
   }
 });
 
