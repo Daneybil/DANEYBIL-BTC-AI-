@@ -348,7 +348,7 @@ export default function App() {
       const errorMessage: Message = {
         id: 'msg_' + Math.random().toString(36).substring(2, 11),
         role: 'assistant',
-        content: `Error: Unable to connect with the AI Synapse modules. Ensure your API keys are securely loaded.\n\nDetails: ${apiErr.message}`,
+        content: `Error: Unable to connect with the DANEYBIL BTC AI Engine. Ensure your NVIDIA_API_KEY is securely loaded.\n\nDetails: ${apiErr.message}`,
         timestamp: Date.now(),
         error: true
       };

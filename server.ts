@@ -83,16 +83,37 @@ function logMessage(level: 'INFO' | 'WARN' | 'ERROR', message: string, details?:
   console.log(`[${timestamp}] [${level}] ${message}${detailsStr}`);
 }
 
-// Log whether the NVIDIA API key is loaded from environment variables
-let topLevelKey = process.env.NVIDIA_API_KEY || '';
-topLevelKey = topLevelKey.trim();
-if (topLevelKey.startsWith('"') && topLevelKey.endsWith('"')) {
-  topLevelKey = topLevelKey.slice(1, -1).trim();
+// API key utility function to remove any spaces, quotes, newlines, or extra Bearer prefixes
+function sanitizeApiKey(key: string | undefined): string {
+  if (!key) return '';
+  let sanitized = key.trim();
+  
+  // Strip enclosing double quotes if present
+  if (sanitized.startsWith('"') && sanitized.endsWith('"')) {
+    sanitized = sanitized.slice(1, -1).trim();
+  }
+  // Strip enclosing single quotes if present
+  if (sanitized.startsWith("'") && sanitized.endsWith("'")) {
+    sanitized = sanitized.slice(1, -1).trim();
+  }
+  // Strip "Bearer " prefix if the user accidentally included "Bearer nvapi-xxx" in their env variable
+  if (sanitized.toLowerCase().startsWith('bearer ')) {
+    sanitized = sanitized.slice(7).trim();
+  }
+  // Strip any other enclosing quotes again just in case there were multiple or mismatched
+  sanitized = sanitized.replace(/^['"]|['"]$/g, '').trim();
+  
+  // Remove any non-printable or hidden carriage returns/whitespace
+  sanitized = sanitized.replace(/[\r\n\t\u200B-\u200D\uFEFF]/g, '').trim();
+  
+  return sanitized;
 }
-if (topLevelKey.startsWith("'") && topLevelKey.endsWith("'")) {
-  topLevelKey = topLevelKey.slice(1, -1).trim();
-}
+
+// Log whether the NVIDIA API key is loaded from environment variables safely
+const topLevelKey = sanitizeApiKey(process.env.NVIDIA_API_KEY);
 const hasNvidiaKey = topLevelKey.length > 0;
+logMessage('INFO', `API key exists: ${hasNvidiaKey}`);
+logMessage('INFO', `API key length: ${topLevelKey.length}`);
 logMessage('INFO', `NVIDIA KEY AVAILABLE: ${hasNvidiaKey}`);
 
 // ==========================================
@@ -189,15 +210,16 @@ app.post('/api/memory', (req, res) => {
 // ==========================================
 // TEST ROUTE FOR NVIDIA CONNECTION
 // ==========================================
+app.get('/api/check-env', (req, res) => {
+  const sanitizedKey = sanitizeApiKey(process.env.NVIDIA_API_KEY);
+  res.json({
+    NVIDIA_API_KEY_EXISTS: sanitizedKey.length > 0,
+    NVIDIA_API_KEY_LENGTH: sanitizedKey.length
+  });
+});
+
 app.get('/api/test-nvidia', async (req, res) => {
-  let apiKey = process.env.NVIDIA_API_KEY || '';
-  apiKey = apiKey.trim();
-  if (apiKey.startsWith('"') && apiKey.endsWith('"')) {
-    apiKey = apiKey.slice(1, -1).trim();
-  }
-  if (apiKey.startsWith("'") && apiKey.endsWith("'")) {
-    apiKey = apiKey.slice(1, -1).trim();
-  }
+  const apiKey = sanitizeApiKey(process.env.NVIDIA_API_KEY);
   const exists = apiKey.length > 0;
 
   // 1. Confirm API key exists & Log exact "NVIDIA KEY AVAILABLE: true/false"
@@ -223,6 +245,10 @@ app.get('/api/test-nvidia', async (req, res) => {
       temperature: 0.2,
       max_tokens: 100
     };
+
+    // Safe debug log requested before making the request
+    logMessage('INFO', `API key exists: ${exists}`);
+    logMessage('INFO', `API key length: ${apiKey.length}`);
 
     logMessage('INFO', `Sending test message to NVIDIA Chat Completion API. Endpoint: https://integrate.api.nvidia.com/v1/chat/completions`);
 
@@ -282,14 +308,7 @@ app.post('/api/chat', async (req, res) => {
   }
 
   // Determine active API key and sanitize any trailing or wrapping quotes
-  let nvidiaKey = process.env.NVIDIA_API_KEY || customApiKey || '';
-  nvidiaKey = nvidiaKey.trim();
-  if (nvidiaKey.startsWith('"') && nvidiaKey.endsWith('"')) {
-    nvidiaKey = nvidiaKey.slice(1, -1).trim();
-  }
-  if (nvidiaKey.startsWith("'") && nvidiaKey.endsWith("'")) {
-    nvidiaKey = nvidiaKey.slice(1, -1).trim();
-  }
+  const nvidiaKey = sanitizeApiKey(process.env.NVIDIA_API_KEY || customApiKey);
   const isNvidiaConfigured = nvidiaKey.length > 0;
 
   // Log NVIDIA API Key status securely
@@ -403,6 +422,11 @@ PROJECT BUILDING MODE (Active status: ${isProjectMode ? 'ENABLED' : 'DISABLED'})
 
     // 3. Use valid NVIDIA model mistralai/mistral-small-4-119b-2603
     const modelName = "mistralai/mistral-small-4-119b-2603";
+    
+    // Safe debug log requested before making the request
+    logMessage('INFO', `API key exists: ${isNvidiaConfigured}`);
+    logMessage('INFO', `API key length: ${nvidiaKey.length}`);
+
     logMessage('INFO', `Sending request to NVIDIA Chat Completion API. Model: ${modelName}`);
 
     // 2. Authorization header & 5. Content-Type and Accept headers
@@ -411,7 +435,7 @@ PROJECT BUILDING MODE (Active status: ${isProjectMode ? 'ENABLED' : 'DISABLED'})
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
-        'Authorization': `Bearer ${nvidiaKey.trim()}`
+        'Authorization': `Bearer ${nvidiaKey}`
       },
       body: JSON.stringify({
         model: modelName,
