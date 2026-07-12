@@ -2,7 +2,6 @@ import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
-import { GoogleGenAI } from '@google/genai';
 import dotenv from 'dotenv';
 import cors from 'cors';
 
@@ -87,26 +86,6 @@ function logMessage(level: 'INFO' | 'WARN' | 'ERROR', message: string, details?:
 // Log whether the NVIDIA API key is loaded from environment variables
 const hasNvidiaKey = !!process.env.NVIDIA_API_KEY && process.env.NVIDIA_API_KEY.trim().length > 0;
 logMessage('INFO', `API key loaded (NVIDIA_API_KEY): ${hasNvidiaKey}`);
-
-// Initialize Google GenAI client (acting as primary engine or fallback)
-let aiClient: GoogleGenAI | null = null;
-if (process.env.GEMINI_API_KEY) {
-  try {
-    aiClient = new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        }
-      }
-    });
-    logMessage('INFO', 'Google GenAI SDK initialized successfully for fallback support.');
-  } catch (err) {
-    logMessage('ERROR', 'Failed to initialize Google GenAI SDK', err);
-  }
-} else {
-  logMessage('WARN', 'GEMINI_API_KEY is not defined in the environment. Chat will require direct NVIDIA_API_KEY to function.');
-}
 
 // ==========================================
 // DATABASE / MEMORY API ROUTES
@@ -206,10 +185,12 @@ app.get('/api/test-nvidia', async (req, res) => {
   const apiKey = process.env.NVIDIA_API_KEY;
   const exists = !!apiKey && apiKey.trim().length > 0;
 
+  // 1. Confirm API key exists
   logMessage('INFO', `Test-NVIDIA route called. API key detected: ${exists}`);
 
   if (!exists) {
     logMessage('ERROR', 'Test-NVIDIA failed: NVIDIA_API_KEY is not defined in the environment or is empty.');
+    logMessage('ERROR', 'API key detected: false');
     return res.status(400).json({
       success: false,
       apiKeyDetected: false,
@@ -218,6 +199,7 @@ app.get('/api/test-nvidia', async (req, res) => {
   }
 
   try {
+    // 4. Send message in format { role: "user", content: userMessage }
     const testPayload = {
       model: "mistralai/mistral-small-4-119b-2603",
       messages: [
@@ -229,10 +211,13 @@ app.get('/api/test-nvidia', async (req, res) => {
 
     logMessage('INFO', `Sending test message to NVIDIA Chat Completion API. Endpoint: https://integrate.api.nvidia.com/v1/chat/completions`);
 
+    // 2. Authorization header: Bearer ${process.env.NVIDIA_API_KEY}
+    // 5. Add Content-Type: application/json and Accept: application/json
     const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Accept': 'application/json',
         'Authorization': `Bearer ${apiKey.trim()}`
       },
       body: JSON.stringify(testPayload)
@@ -242,7 +227,10 @@ app.get('/api/test-nvidia', async (req, res) => {
 
     if (!response.ok) {
       const errorText = await response.text();
+      // 7. & 8. Log HTTP status code, error message, and failed request reason
+      logMessage('ERROR', `NVIDIA response status: ${response.status}`);
       logMessage('ERROR', `NVIDIA error message: ${errorText}`);
+      logMessage('ERROR', `Failed request reason: NVIDIA API responded with non-2xx status code: ${response.status}`);
       return res.status(response.status).json({
         success: false,
         apiKeyDetected: true,
@@ -262,6 +250,7 @@ app.get('/api/test-nvidia', async (req, res) => {
 
   } catch (error: any) {
     logMessage('ERROR', `NVIDIA test connection fetch failed. Error: ${error.message}`);
+    logMessage('ERROR', `Failed request reason: fetch function crashed or network failed`);
     return res.status(500).json({
       success: false,
       apiKeyDetected: true,
@@ -282,10 +271,11 @@ app.post('/api/chat', async (req, res) => {
   const isNvidiaConfigured = !!nvidiaKey && nvidiaKey.trim().length > 0;
 
   // Log NVIDIA API Key status securely
-  logMessage('INFO', `Backend API /api/chat received request. Key diagnostics - API key detected: ${isNvidiaConfigured}`);
+  logMessage('INFO', `Backend API /api/chat received request. API key detected: ${isNvidiaConfigured}`);
 
   if (!isNvidiaConfigured) {
     logMessage('ERROR', 'No NVIDIA API Key is configured in environment or provided in request.');
+    logMessage('ERROR', 'API key detected: false');
     return res.status(500).json({
       error: 'NVIDIA API key not loaded. Please configure process.env.NVIDIA_API_KEY.'
     });
@@ -358,6 +348,7 @@ PROJECT BUILDING MODE (Active status: ${isProjectMode ? 'ENABLED' : 'DISABLED'})
 
   try {
     logMessage('INFO', 'Initiating direct chat completion with NVIDIA API...');
+    logMessage('INFO', 'API key detected: true');
 
     // Sanitize and transform messages to standard format with role and content keys as requested
     const formattedMessages = messages
@@ -375,18 +366,29 @@ PROJECT BUILDING MODE (Active status: ${isProjectMode ? 'ENABLED' : 'DISABLED'})
         };
       });
 
+    // Ensure we do not send empty messages list
+    if (formattedMessages.length === 0) {
+      formattedMessages.push({
+        role: "user",
+        content: "Hello"
+      });
+    }
+
     const nvidiaMessages = [
       { role: 'system', content: systemInstruction },
       ...formattedMessages
     ];
 
+    // 3. Use valid NVIDIA model mistralai/mistral-small-4-119b-2603
     const modelName = "mistralai/mistral-small-4-119b-2603";
     logMessage('INFO', `Sending request to NVIDIA Chat Completion API. Model: ${modelName}`);
 
+    // 2. Authorization header & 5. Content-Type and Accept headers
     const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Accept': 'application/json',
         'Authorization': `Bearer ${nvidiaKey.trim()}`
       },
       body: JSON.stringify({
@@ -402,7 +404,10 @@ PROJECT BUILDING MODE (Active status: ${isProjectMode ? 'ENABLED' : 'DISABLED'})
 
     if (!response.ok) {
       const errorText = await response.text();
+      // 7. & 8. Log HTTP status, error message, and failed request reason
+      logMessage('ERROR', `NVIDIA response status: ${response.status}`);
       logMessage('ERROR', `NVIDIA error message: ${errorText}`);
+      logMessage('ERROR', `Failed request reason: NVIDIA API responded with non-2xx status code: ${response.status}`);
       return res.status(response.status).json({
         error: 'NVIDIA AI Engine failed to respond.',
         details: `NVIDIA API responded with status ${response.status}: ${errorText}`
@@ -420,6 +425,7 @@ PROJECT BUILDING MODE (Active status: ${isProjectMode ? 'ENABLED' : 'DISABLED'})
       });
     } else {
       logMessage('ERROR', 'NVIDIA API returned empty choices array');
+      logMessage('ERROR', 'Failed request reason: Choices array is empty or undefined in payload');
       return res.status(500).json({
         error: 'NVIDIA AI Engine returned an invalid or empty response payload.'
       });
@@ -427,6 +433,7 @@ PROJECT BUILDING MODE (Active status: ${isProjectMode ? 'ENABLED' : 'DISABLED'})
 
   } catch (nvidiaError: any) {
     logMessage('ERROR', `NVIDIA direct API call failed. Error: ${nvidiaError.message}`);
+    logMessage('ERROR', `Failed request reason: ${nvidiaError.message}`);
     return res.status(500).json({
       error: 'NVIDIA AI Engine failed to respond.',
       details: nvidiaError.message
