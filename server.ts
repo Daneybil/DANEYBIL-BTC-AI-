@@ -84,8 +84,16 @@ function logMessage(level: 'INFO' | 'WARN' | 'ERROR', message: string, details?:
 }
 
 // Log whether the NVIDIA API key is loaded from environment variables
-const hasNvidiaKey = !!process.env.NVIDIA_API_KEY && process.env.NVIDIA_API_KEY.trim().length > 0;
-logMessage('INFO', `API key loaded (NVIDIA_API_KEY): ${hasNvidiaKey}`);
+let topLevelKey = process.env.NVIDIA_API_KEY || '';
+topLevelKey = topLevelKey.trim();
+if (topLevelKey.startsWith('"') && topLevelKey.endsWith('"')) {
+  topLevelKey = topLevelKey.slice(1, -1).trim();
+}
+if (topLevelKey.startsWith("'") && topLevelKey.endsWith("'")) {
+  topLevelKey = topLevelKey.slice(1, -1).trim();
+}
+const hasNvidiaKey = topLevelKey.length > 0;
+logMessage('INFO', `NVIDIA KEY AVAILABLE: ${hasNvidiaKey}`);
 
 // ==========================================
 // DATABASE / MEMORY API ROUTES
@@ -182,15 +190,22 @@ app.post('/api/memory', (req, res) => {
 // TEST ROUTE FOR NVIDIA CONNECTION
 // ==========================================
 app.get('/api/test-nvidia', async (req, res) => {
-  const apiKey = process.env.NVIDIA_API_KEY;
-  const exists = !!apiKey && apiKey.trim().length > 0;
+  let apiKey = process.env.NVIDIA_API_KEY || '';
+  apiKey = apiKey.trim();
+  if (apiKey.startsWith('"') && apiKey.endsWith('"')) {
+    apiKey = apiKey.slice(1, -1).trim();
+  }
+  if (apiKey.startsWith("'") && apiKey.endsWith("'")) {
+    apiKey = apiKey.slice(1, -1).trim();
+  }
+  const exists = apiKey.length > 0;
 
-  // 1. Confirm API key exists
-  logMessage('INFO', `Test-NVIDIA route called. API key detected: ${exists}`);
+  // 1. Confirm API key exists & Log exact "NVIDIA KEY AVAILABLE: true/false"
+  logMessage('INFO', `Test-NVIDIA route called. NVIDIA KEY AVAILABLE: ${exists}`);
 
   if (!exists) {
     logMessage('ERROR', 'Test-NVIDIA failed: NVIDIA_API_KEY is not defined in the environment or is empty.');
-    logMessage('ERROR', 'API key detected: false');
+    logMessage('ERROR', 'NVIDIA KEY AVAILABLE: false');
     return res.status(400).json({
       success: false,
       apiKeyDetected: false,
@@ -218,7 +233,7 @@ app.get('/api/test-nvidia', async (req, res) => {
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
-        'Authorization': `Bearer ${apiKey.trim()}`
+        'Authorization': `Bearer ${apiKey}`
       },
       body: JSON.stringify(testPayload)
     });
@@ -266,16 +281,23 @@ app.post('/api/chat', async (req, res) => {
     return res.status(400).json({ error: 'messages must be an array' });
   }
 
-  // Determine active API key
-  const nvidiaKey = process.env.NVIDIA_API_KEY || customApiKey;
-  const isNvidiaConfigured = !!nvidiaKey && nvidiaKey.trim().length > 0;
+  // Determine active API key and sanitize any trailing or wrapping quotes
+  let nvidiaKey = process.env.NVIDIA_API_KEY || customApiKey || '';
+  nvidiaKey = nvidiaKey.trim();
+  if (nvidiaKey.startsWith('"') && nvidiaKey.endsWith('"')) {
+    nvidiaKey = nvidiaKey.slice(1, -1).trim();
+  }
+  if (nvidiaKey.startsWith("'") && nvidiaKey.endsWith("'")) {
+    nvidiaKey = nvidiaKey.slice(1, -1).trim();
+  }
+  const isNvidiaConfigured = nvidiaKey.length > 0;
 
   // Log NVIDIA API Key status securely
-  logMessage('INFO', `Backend API /api/chat received request. API key detected: ${isNvidiaConfigured}`);
+  logMessage('INFO', `Backend API /api/chat received request. NVIDIA KEY AVAILABLE: ${isNvidiaConfigured}`);
 
   if (!isNvidiaConfigured) {
     logMessage('ERROR', 'No NVIDIA API Key is configured in environment or provided in request.');
-    logMessage('ERROR', 'API key detected: false');
+    logMessage('ERROR', 'NVIDIA KEY AVAILABLE: false');
     return res.status(500).json({
       error: 'NVIDIA API key not loaded. Please configure process.env.NVIDIA_API_KEY.'
     });
