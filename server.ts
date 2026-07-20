@@ -120,6 +120,16 @@ logMessage('INFO', `NVIDIA KEY AVAILABLE: ${hasNvidiaKey}`);
 // DATABASE / MEMORY API ROUTES
 // ==========================================
 
+// Route to serve the user's uploaded video
+app.get('/e67bf6bc27e0def945a4b8ae14abebea.mp4', (req, res) => {
+  const videoPath = path.join(process.cwd(), 'e67bf6bc27e0def945a4b8ae14abebea.mp4');
+  if (fs.existsSync(videoPath)) {
+    res.sendFile(videoPath);
+  } else {
+    res.status(404).send('Video not found');
+  }
+});
+
 // Get all chat sessions
 app.get('/api/sessions', (req, res) => {
   try {

@@ -166,6 +166,26 @@ export default function ChatWindow({
               </p>
             </div>
 
+            {/* Uploaded Video Showcase - Perfectly Centered */}
+            <div className="w-full max-w-lg mx-auto bg-slate-900 rounded-2xl overflow-hidden shadow-2xl border-4 border-slate-950 p-1.5 relative group transition-transform duration-300 hover:scale-[1.01]">
+              <div className="absolute top-4 left-4 z-10 bg-black/70 backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/10 flex items-center gap-1.5 pointer-events-none">
+                <span className="flex h-2 w-2 relative">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                </span>
+                <span className="text-[10px] font-mono font-bold text-emerald-400 tracking-wider">STREAMING NOW</span>
+              </div>
+              <video 
+                src="/e67bf6bc27e0def945a4b8ae14abebea.mp4" 
+                controls
+                autoPlay
+                muted
+                loop
+                playsInline
+                className="w-full aspect-video rounded-xl object-cover bg-black"
+              />
+            </div>
+
             {/* Quick clean action grid */}
             <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
               {developerPrompts.map((prompt, idx) => (
